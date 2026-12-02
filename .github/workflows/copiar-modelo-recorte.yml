@@ -1,0 +1,59 @@
+# Copia de respaldo del modelo de recorte de Creador Pro (MODNet, licencia Apache 2.0).
+# Baja el modelo de su fuente oficial (Hugging Face, Xenova/modnet, versión fija), comprueba su huella SHA-256
+# (la misma que exige el instalador de Crea Videos) y lo publica en «Releases» con su licencia al lado.
+# Se ejecuta sola al subir este archivo (y se puede repetir a mano). Si el release ya existe, no hace nada.
+# Escrito desde cero para «Crea Videos con Claude».
+name: Copiar modelo de recorte (respaldo)
+
+on:
+  push:
+    paths: ['.github/workflows/copiar-modelo-recorte.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  ETIQUETA: modelo-recorte-modnet-1
+  REVISION_HF: fa2fa546052fba4c08921230a26cc69a333fca12
+  HUELLA: 07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9
+
+jobs:
+  copiar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ver si ya está publicado
+        id: ya
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$ETIQUETA" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "existe=1" >> "$GITHUB_OUTPUT"; else echo "existe=0" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Bajar el modelo y su licencia, y comprobar la huella
+        if: steps.ya.outputs.existe == '0'
+        run: |
+          set -euo pipefail
+          mkdir salida && cd salida
+          curl -fL --retry 5 -o modnet.onnx "https://huggingface.co/Xenova/modnet/resolve/${REVISION_HF}/onnx/model.onnx"
+          echo "${HUELLA}  modnet.onnx" | sha256sum -c -
+          sha256sum modnet.onnx > modnet.onnx.sha256
+          curl -fL --retry 5 -o LICENCIA-MODNet-Apache-2.0.txt "https://raw.githubusercontent.com/ZHKKKe/MODNet/master/LICENSE"
+          grep -q "Apache License" LICENCIA-MODNet-Apache-2.0.txt
+          cat > LEEME.txt <<FIN
+          Modelo de recorte de retratos MODNet (conversión ONNX), copia de respaldo sin cambios.
+          Original: https://github.com/ZHKKKe/MODNet (licencia Apache 2.0, ver LICENCIA-MODNet-Apache-2.0.txt).
+          Conversión ONNX: https://huggingface.co/Xenova/modnet (revisión ${REVISION_HF}, archivo onnx/model.onnx).
+          Huella SHA-256: ${HUELLA}
+          FIN
+          ls -l
+
+      - name: Publicar
+        if: steps.ya.outputs.existe == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd salida
+          gh release create "$ETIQUETA" modnet.onnx modnet.onnx.sha256 LICENCIA-MODNet-Apache-2.0.txt LEEME.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Modelo de recorte MODNet (respaldo)" \
+            --notes "Copia sin cambios del modelo MODNet en ONNX (Xenova/modnet, revisión ${REVISION_HF}). Licencia Apache 2.0. Huella SHA-256: ${HUELLA}"
